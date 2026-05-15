@@ -1,0 +1,72 @@
+{
+  "experiment_name": "dpcr_ids_smoke_can",
+  "artifacts_dir": "artifacts/dpcr_ids_smoke_can",
+  "seed": 42,
+  "splits": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "can": {
+    "dataset_root": "datasets/can_smoke",
+    "window_size": 20,
+    "stride": 10,
+    "feature_names": [
+      "can_id",
+      "dlc",
+      "d0",
+      "d1",
+      "d2",
+      "d3",
+      "d4",
+      "d5",
+      "d6",
+      "d7",
+      "iat_same_id",
+      "payload_entropy",
+      "payload_delta_mean",
+      "msg_freq_hz",
+      "local_busload",
+      "bitflip_ratio"
+    ],
+    "files": [
+      "DoS_dataset.csv"
+    ]
+  },
+  "ethernet": {
+    "primary_dataset_root": "datasets/TOW-IDS_DATASET",
+    "smoke_dataset_root": "datasets/autoeth-intrusion-dataset",
+    "payload_bytes": 1024,
+    "frame_height": 32,
+    "frame_width": 32,
+    "label_csv_glob": "*.csv"
+  },
+  "fusion": {
+    "enabled": false,
+    "expert_order": ["can", "ethernet"],
+    "expert_dim": 129,
+    "hidden_dim": 8,
+    "fusion_dim": 16,
+    "bucket_ms": 250,
+    "use_raw_logits": true,
+    "pseudo_time_step": 0.01
+  },
+  "training": {
+    "batch_size": 16,
+    "epochs": 12,
+    "learning_rate": 0.001,
+    "weight_decay": 0.0,
+    "early_stopping_patience": 4,
+    "distillation": {
+      "alpha": 0.5,
+      "temperature": 4.0
+    }
+  },
+  "routing": {
+    "tau_low": 0.15,
+    "tau_high": 0.85,
+    "fallback_uncertainty_low": 0.3,
+    "fallback_uncertainty_high": 0.7,
+    "bucket_ms": 250
+  }
+}

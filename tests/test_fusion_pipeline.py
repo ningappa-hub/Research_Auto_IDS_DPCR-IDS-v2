@@ -55,6 +55,23 @@ class FusionPipelineTests(unittest.TestCase):
         self._write_student_checkpoint(models_dir / "ethernet_student.pt", EthStudentCNN())
 
         config = {
+            "experiment_name": "test_fusion",
+            "splits": {"train": 0.7, "val": 0.15, "test": 0.15},
+            "can": {
+                "dataset_root": "datasets/test_can",
+                "window_size": 100,
+                "stride": 50,
+                "feature_names": [f"f{i}" for i in range(16)],
+                "files": ["test.csv"]
+            },
+            "ethernet": {
+                "primary_dataset_root": "datasets/test_eth",
+                "smoke_dataset_root": "datasets/test_eth",
+                "payload_bytes": 1024,
+                "frame_height": 32,
+                "frame_width": 32,
+                "label_csv_glob": "*.csv"
+            },
             "artifacts_dir": str(artifacts_dir),
             "seed": 42,
             "fusion": {

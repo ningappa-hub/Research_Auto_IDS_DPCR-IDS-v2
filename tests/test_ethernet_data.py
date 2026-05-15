@@ -141,12 +141,19 @@ class EthernetDataTests(unittest.TestCase):
         self.assertTrue(pairs[0]["original"].endswith("_original.pcap"))
 
     def test_variant_and_path_resolution(self) -> None:
-        root = Path('datasets/tow-ids')
-        label_file = root / 'data' / 'features' / 'tow_like.csv'
-        pcap_file = resolve_pcap_for_label_csv(label_file, root)
-        self.assertIsNotNone(pcap_file)
-        self.assertTrue(str(pcap_file).endswith('tow_like.pcap'))
-        self.assertEqual(infer_dataset_variant(label_file), 'surrogate_tow_like')
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            data_dir = root / 'data' / 'features'
+            data_dir.mkdir(parents=True, exist_ok=True)
+            label_file = data_dir / 'tow_like.csv'
+            label_file.write_text('1,Normal,Normal\n', encoding='utf-8')
+            pcap_file = data_dir / 'tow_like.pcap'
+            pcap_file.write_bytes(b'')
+            
+            resolved = resolve_pcap_for_label_csv(label_file, root)
+            self.assertIsNotNone(resolved)
+            self.assertTrue(str(resolved).endswith('tow_like.pcap'))
+            self.assertEqual(infer_dataset_variant(label_file), 'surrogate_tow_like')
 
 
 if __name__ == "__main__":

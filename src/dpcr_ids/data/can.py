@@ -127,7 +127,23 @@ def bitflip_ratio(current: list[int], previous: list[int] | None) -> float:
     return flips / total if total else 0.0
 
 
-def extract_can_frame_features(records: list[CanFrameRecord]) -> list[CanFeatureRecord]:
+def extract_can_frame_features(
+    records: list[CanFrameRecord],
+    expected_feature_count: int = 16,
+) -> list[CanFeatureRecord]:
+    """Extract features from CAN frame records.
+    
+    Args:
+        records: List of CAN frame records to extract features from
+        expected_feature_count: Expected number of features per record (default: 16).
+                               Should match len(config['can']['feature_names'])
+                               
+    Returns:
+        List of CanFeatureRecord with extracted features
+        
+    Raises:
+        DataValidationError: If extracted feature count doesn't match expected_feature_count
+    """
     prev_by_id: dict[int, CanFrameRecord] = {}
     recent_timestamps: deque[float] = deque()
     feature_rows: list[CanFeatureRecord] = []
@@ -153,8 +169,11 @@ def extract_can_frame_features(records: list[CanFrameRecord]) -> list[CanFeature
             local_busload,
             bitflip_ratio(record.payload, previous.payload if previous else None),
         ]
-        if len(features) != 16:
-            raise DataValidationError(f"Expected 16 CAN features, got {len(features)}")
+        if len(features) != expected_feature_count:
+            raise DataValidationError(
+                f"Expected {expected_feature_count} CAN features, got {len(features)}. "
+                f"Make sure config['can']['feature_names'] length matches actual feature extraction."
+            )
 
         label = 1 if record.flag == "T" else 0
         attack_type = record.attack_type if label else "normal"
@@ -229,6 +248,7 @@ def _write_split(
     samples: list[CanSample],
     output_dir: Path,
     window_size: int,
+    feature_count: int,
     normalization: dict[str, Any],
 ) -> SplitManifest:
     data_path = output_dir / f"{split_name}.jsonl"
@@ -237,7 +257,7 @@ def _write_split(
         protocol="can",
         split=split_name,
         sample_count=len(samples),
-        feature_shape=[16, window_size],
+        feature_shape=[feature_count, window_size],
         labels=label_distribution(sample.label for sample in samples),
         data_path=str(data_path),
         metadata={"normalization": normalization},
@@ -253,7 +273,22 @@ def prepare_can_dataset(
     split_cfg: dict[str, float],
     window_size: int,
     stride: int,
+    feature_count: int = 16,
 ) -> dict[str, Any]:
+    """Prepare CAN dataset with configurable feature count.
+    
+    Args:
+        dataset_root: Root directory containing CAN CSV files
+        files: List of CSV filenames to process
+        output_dir: Output directory for prepared data
+        split_cfg: Split ratios for train/val/test
+        window_size: Size of time windows for samples
+        stride: Stride between windows
+        feature_count: Expected number of features (should match len(config['can']['feature_names']))
+        
+    Returns:
+        Dictionary with protocol, manifests, and QA report
+    """
     root = Path(dataset_root)
     protocol_dir = ensure_dir(Path(output_dir) / "can")
     all_samples: dict[str, list[CanSample]] = {"train": [], "val": [], "test": []}
@@ -263,7 +298,7 @@ def prepare_can_dataset(
     for file_name in files:
         file_path = root / file_name
         records = read_car_hacking_csv(file_path)
-        feature_rows = extract_can_frame_features(records)
+        feature_rows = extract_can_frame_features(records, expected_feature_count=feature_count)
         windows = build_can_windows(feature_rows, window_size=window_size, stride=stride)
         split_samples, tail_holdout, horizon_metadata = split_can_windows_attack_horizon(
             windows,
@@ -290,7 +325,7 @@ def prepare_can_dataset(
             sample.features = apply_channel_zscore(sample.features, means, stds)
 
     manifests = {
-        split_name: _write_split(split_name, samples, protocol_dir, window_size, normalization).to_dict()
+        split_name: _write_split(split_name, samples, protocol_dir, window_size, feature_count, normalization).to_dict()
         for split_name, samples in all_samples.items()
     }
     qa_report = {

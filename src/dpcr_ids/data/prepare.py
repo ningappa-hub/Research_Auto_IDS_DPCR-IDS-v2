@@ -39,6 +39,7 @@ def prepare_data(config: dict[str, Any], protocol: str | None = None) -> dict[st
             split_cfg=splits,
             window_size=int(can_cfg["window_size"]),
             stride=int(can_cfg["stride"]),
+            feature_count=len(can_cfg["feature_names"]),
         )
     if protocol in {None, "ethernet"}:
         report["ethernet"] = prepare_ethernet_dataset(

@@ -9,6 +9,7 @@ from dpcr_ids.data.can import extract_can_frame_features
 from dpcr_ids.data.can import prepare_can_dataset
 from dpcr_ids.data.can import read_car_hacking_csv
 from dpcr_ids.data.can import split_can_windows_attack_horizon
+from dpcr_ids.exceptions import DataValidationError
 
 FIXTURE = Path("tests/fixtures/car_hacking/sample.csv")
 
@@ -23,6 +24,24 @@ class CanDataTests(unittest.TestCase):
         self.assertEqual(len(feature_rows), 6)
         self.assertEqual(len(feature_rows[0].features), 16)
         self.assertEqual(feature_rows[2].label, 1)
+
+    def test_feature_extraction_respects_expected_count(self) -> None:
+        """Test that feature extraction uses the expected_feature_count parameter."""
+        records = read_car_hacking_csv(FIXTURE)
+        # Should work with default count (16)
+        feature_rows_16 = extract_can_frame_features(records, expected_feature_count=16)
+        self.assertEqual(len(feature_rows_16), 6)
+        self.assertEqual(len(feature_rows_16[0].features), 16)
+
+    def test_feature_extraction_detects_mismatch(self) -> None:
+        """Test that feature extraction detects feature count mismatch."""
+        records = read_car_hacking_csv(FIXTURE)
+        # Should fail with mismatched count
+        with self.assertRaises(DataValidationError) as ctx:
+            extract_can_frame_features(records, expected_feature_count=15)
+        self.assertIn("expected", str(ctx.exception).lower())
+        self.assertIn("15", str(ctx.exception))
+        self.assertIn("16", str(ctx.exception))
 
     def test_windowing_uses_conservative_labels(self) -> None:
         feature_rows = extract_can_frame_features(read_car_hacking_csv(FIXTURE))

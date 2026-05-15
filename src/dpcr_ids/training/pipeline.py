@@ -157,7 +157,7 @@ def _artifact_is_current(model_path: Path, artifact_path: Path) -> bool:
 def _artifact_matches_model(model_path: Path, metadata_path: Path) -> bool:
     if not metadata_path.exists():
         return False
-    payload = load_config(str(metadata_path))
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
     return str(payload.get("source_model_path", "")) == str(model_path)
 
 
@@ -550,7 +550,7 @@ def evaluate_from_path(config_path: str, protocol: str) -> dict[str, Any]:
         calibration_used = False
         scaler = TemperatureScaler(1.0)
         if _artifact_is_current(model_path, calibration_path) and _artifact_matches_model(model_path, calibration_path):
-            payload = load_config(calibration_path)
+            payload = json.loads(calibration_path.read_text(encoding="utf-8"))
             scaler = TemperatureScaler(float(payload["temperature"]))
             calibration_used = True
         calibrated_probs = [scaler.transform_probability(probability) for probability in probabilities]
@@ -630,16 +630,60 @@ def evaluate_from_path(config_path: str, protocol: str) -> dict[str, Any]:
 
 
 def export_onnx_from_path(config_path: str, protocol: str) -> dict[str, Any]:
+    """Export model to ONNX format with shapes from config.
+    
+    Args:
+        config_path: Path to config file with model parameters
+        protocol: Protocol to export (can, ethernet, or fusion)
+        
+    Returns:
+        Dictionary with ONNX export metadata including path and input shape
+        
+    Raises:
+        ValueError: If config dimensions are invalid
+    """
     config = load_config(config_path)
-    model, _, _ = _load_trained_model(config, protocol)
+    
+    # Validate config and calculate input shape BEFORE loading model
+    # This ensures we fail fast on invalid config
     if protocol == FUSION_PROTOCOL:
         payload = fusion_config(config)
         input_shape = (1, 2, int(payload["expert_dim"]))
+    elif protocol == "can":
+        # Validate and load CAN shape from config
+        can_window_size = int(config["can"]["window_size"])
+        can_feature_count = len(config["can"]["feature_names"])
+        if can_window_size <= 0 or can_feature_count <= 0:
+            raise ValueError(f"Invalid CAN config: window_size={can_window_size}, feature_count={can_feature_count}")
+        input_shape = (1, can_feature_count, can_window_size)
+    elif protocol == "ethernet":
+        # Validate and load Ethernet shape from config
+        eth_channels = 4  # Fixed: Ethernet uses 4-channel input
+        eth_frame_height = int(config["ethernet"]["frame_height"])
+        eth_frame_width = int(config["ethernet"]["frame_width"])
+        if eth_frame_height <= 0 or eth_frame_width <= 0:
+            raise ValueError(f"Invalid Ethernet config: frame_height={eth_frame_height}, frame_width={eth_frame_width}")
+        input_shape = (1, eth_channels, eth_frame_height, eth_frame_width)
     else:
-        input_shape = (1, 16, 100) if protocol == "can" else (1, 4, 32, 32)
+        raise ValueError(f"Unknown protocol: {protocol}. Must be one of: can, ethernet, {FUSION_PROTOCOL}")
+    
+    # Now load the model after validating config
+    model, _, _ = _load_trained_model(config, protocol)
+    
     output_path = ensure_dir(Path(config["artifacts_dir"]) / "export") / f"{protocol}_student.onnx"
     export_model_to_onnx(model, input_shape=input_shape, output_path=output_path)
-    return {"protocol": protocol, "onnx_path": str(output_path), "input_shape": list(input_shape)}
+    
+    return {
+        "protocol": protocol,
+        "onnx_path": str(output_path),
+        "input_shape": list(input_shape),
+        "config_used": {
+            "can_window_size": config["can"]["window_size"] if protocol == "can" else None,
+            "can_feature_count": len(config["can"]["feature_names"]) if protocol == "can" else None,
+            "eth_frame_height": config["ethernet"]["frame_height"] if protocol == "ethernet" else None,
+            "eth_frame_width": config["ethernet"]["frame_width"] if protocol == "ethernet" else None,
+        }
+    }
 
 
 def build_runtime_service(config_path: str) -> RuntimeIDSService:

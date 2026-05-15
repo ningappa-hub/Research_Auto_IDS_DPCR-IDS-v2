@@ -39,7 +39,6 @@ if nn is not None:
 
         def forward(self, x):
             features = self.forward_features(x)
-            features = self.dropout(features)
             return self.classifier(features).squeeze(-1)
 else:
     class EthStudentCNN:  # type: ignore[no-redef]

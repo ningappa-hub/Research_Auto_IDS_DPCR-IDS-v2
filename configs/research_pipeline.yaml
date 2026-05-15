@@ -37,7 +37,7 @@
     ]
   },
   "ethernet": {
-    "primary_dataset_root": "datasets/tow-ids",
+    "primary_dataset_root": "datasets/TOW-IDS_DATASET",
     "smoke_dataset_root": "datasets/autoeth-intrusion-dataset",
     "payload_bytes": 1024,
     "frame_height": 32,

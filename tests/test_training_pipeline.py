@@ -37,6 +37,26 @@ class TrainingPipelineTests(unittest.TestCase):
         self._write_split(prepared_dir / "test.jsonl", 4)
 
         config = {
+            "experiment_name": "test_experiment",
+            "splits": {"train": 0.7, "val": 0.15, "test": 0.15},
+            "can": {
+                "dataset_root": "datasets/test_can",
+                "window_size": 100,
+                "stride": 50,
+                "feature_names": [f"f{i}" for i in range(16)],  # 16 features to match _feature_tensor
+                "files": ["test.csv"]
+            },
+            "ethernet": {
+                "primary_dataset_root": "datasets/test_eth",
+                "smoke_dataset_root": "datasets/test_eth",
+                "payload_bytes": 1024,
+                "frame_height": 32,
+                "frame_width": 32,
+                "label_csv_glob": "*.csv"
+            },
+            "fusion": {
+                "hidden_dim": 128
+            },
             "artifacts_dir": str(artifacts_dir),
             "seed": 42,
             "training": {
@@ -156,6 +176,92 @@ class TrainingPipelineTests(unittest.TestCase):
             self.assertEqual(kind, "student")
             self.assertEqual(selected_path, student_path)
             self.assertIsNotNone(model)
+
+    def test_onnx_export_respects_can_config_shapes(self) -> None:
+        """Test that ONNX export uses CAN shape from config."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path, config = self._write_config(Path(tmpdir))
+            
+            # Modify config to use different window size
+            config["can"]["window_size"] = 50
+            config["can"]["stride"] = 25
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            
+            with patch("dpcr_ids.training.pipeline._resolve_device", return_value=torch.device("cpu")):
+                # Train a model
+                pipeline.train_student_from_path(str(config_path), "can")
+                # Export ONNX
+                export_result = pipeline.export_onnx_from_path(str(config_path), "can")
+            
+            # Verify shape matches config
+            self.assertEqual(export_result["input_shape"], [1, 16, 50])
+            self.assertEqual(export_result["config_used"]["can_window_size"], 50)
+            self.assertTrue(Path(export_result["onnx_path"]).exists())
+
+    def test_onnx_export_respects_ethernet_config_shapes(self) -> None:
+        """Test that ONNX export uses Ethernet shape from config."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path, config = self._write_config(Path(tmpdir))
+            
+            # Modify for Ethernet
+            config["ethernet"] = {
+                "primary_dataset_root": "datasets/test",
+                "smoke_dataset_root": "datasets/test",
+                "payload_bytes": 1024,
+                "frame_height": 64,
+                "frame_width": 64,
+                "label_csv_glob": "*.csv"
+            }
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            
+            with patch("dpcr_ids.training.pipeline._resolve_device", return_value=torch.device("cpu")):
+                with patch("dpcr_ids.training.pipeline._load_trained_model") as mock_load:
+                    with patch("dpcr_ids.training.pipeline.export_model_to_onnx"):
+                        # Mock the model loading to avoid actual training
+                        mock_model = torch.nn.Linear(10, 1)
+                        mock_load.return_value = (mock_model, "student", Path("model.pt"))
+                        export_result = pipeline.export_onnx_from_path(str(config_path), "ethernet")
+            
+            # Verify shape matches config
+            self.assertEqual(export_result["input_shape"], [1, 4, 64, 64])
+            self.assertEqual(export_result["config_used"]["eth_frame_height"], 64)
+            self.assertEqual(export_result["config_used"]["eth_frame_width"], 64)
+
+    def test_onnx_export_detects_invalid_can_config(self) -> None:
+        """Test that ONNX export detects invalid CAN config values."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path, config = self._write_config(Path(tmpdir))
+            
+            # Set invalid window size
+            config["can"]["window_size"] = 0
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            
+            with patch("dpcr_ids.training.pipeline._resolve_device", return_value=torch.device("cpu")):
+                with self.assertRaises(ValueError) as ctx:
+                    pipeline.export_onnx_from_path(str(config_path), "can")
+                self.assertIn("invalid", str(ctx.exception).lower())
+                self.assertIn("window_size", str(ctx.exception).lower())
+
+    def test_onnx_export_detects_invalid_ethernet_config(self) -> None:
+        """Test that ONNX export detects invalid Ethernet config values."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path, config = self._write_config(Path(tmpdir))
+            
+            # Set invalid frame dimensions
+            config["ethernet"] = {
+                "primary_dataset_root": "datasets/test",
+                "smoke_dataset_root": "datasets/test",
+                "payload_bytes": 1024,
+                "frame_height": -1,  # Invalid
+                "frame_width": 32,
+                "label_csv_glob": "*.csv"
+            }
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            
+            with patch("dpcr_ids.training.pipeline._resolve_device", return_value=torch.device("cpu")):
+                with self.assertRaises(ValueError) as ctx:
+                    pipeline.export_onnx_from_path(str(config_path), "ethernet")
+                self.assertIn("invalid", str(ctx.exception).lower())
 
 
 if __name__ == "__main__":
